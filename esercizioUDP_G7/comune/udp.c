@@ -63,6 +63,15 @@ int leggi_porta(const char *riga, unsigned short *porta)
     return 1;
 }
 
+int e_alfanumerica(const char *testo, int lunghezza)
+{
+    for (int i = 0; i < lunghezza; i++) {
+        if (!isalnum((unsigned char)testo[i]))
+            return 0;
+    }
+    return lunghezza > 0;
+}
+
 int e_vocale(char carattere)
 {
     return carattere != '\0' && strchr("aeiouAEIOU", carattere) != NULL;

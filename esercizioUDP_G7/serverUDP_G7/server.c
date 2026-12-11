@@ -7,7 +7,8 @@
 
 static void gestisci_datagrammi(SOCKET server)
 {
-    char messaggio[128];
+    /* Un byte in più permette di riconoscere anche i datagrammi troncati su POSIX. */
+    char messaggio[LUNGHEZZA_MASSIMA + 1];
 
     for (;;) {
         struct sockaddr_in mittente;
@@ -21,7 +22,7 @@ static void gestisci_datagrammi(SOCKET server)
             return;
         }
 
-        if (n == 5 && memcmp(messaggio, "HELLO", 5) == 0) {
+        if (n == sizeof SALUTO_INIZIALE - 1 && memcmp(messaggio, SALUTO_INIZIALE, n) == 0) {
             struct hostent *host = gethostbyaddr((const char *)&mittente.sin_addr,
                                                 sizeof mittente.sin_addr, AF_INET);
             char ip[INET_ADDRSTRLEN];
@@ -32,10 +33,13 @@ static void gestisci_datagrammi(SOCKET server)
             fflush(stdout);
             memcpy(messaggio, "OK", 2);
             n = 2;
-        } else if (n == 1 && e_vocale(messaggio[0])) {
-            messaggio[0] = (char)toupper((unsigned char)messaggio[0]);
         } else {
-            continue;
+            if (n > LUNGHEZZA_MASSIMA || !e_alfanumerica(messaggio, n))
+                continue;
+            for (int i = 0; i < n; i++) {
+                if (e_vocale(messaggio[i]))
+                    messaggio[i] = (char)toupper((unsigned char)messaggio[i]);
+            }
         }
 
         if (sendto(server, messaggio, n, 0, (struct sockaddr *)&mittente, dimensione) != n)

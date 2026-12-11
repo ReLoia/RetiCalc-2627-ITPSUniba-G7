@@ -5,19 +5,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int leggi_input(const char *prompt, char *riga, int capacita)
+static int leggi_input(const char *invito, char *riga, int capacita)
 {
     for (;;) {
-        fputs(prompt, stdout);
+        fputs(invito, stdout);
         fflush(stdout);
         memset(riga, ' ', capacita);
         if (fgets(riga, capacita, stdin) == NULL)
             return 0;
 
+        int cr_fuori_buffer = 0;
         if (memchr(riga, '\n', capacita) == NULL) {
             int carattere = getchar();
-            if (carattere == '\r')
+            if (carattere == '\r') {
+                cr_fuori_buffer = 1;
                 carattere = getchar();
+            }
             if (carattere != '\n' && carattere != EOF) {
                 do {
                     carattere = getchar();
@@ -35,7 +38,7 @@ static int leggi_input(const char *prompt, char *riga, int capacita)
         }
         if (fine > 0 && riga[fine - 1] == '\n')
             fine--;
-        if (fine > 0 && riga[fine - 1] == '\r')
+        if (!cr_fuori_buffer && fine > 0 && riga[fine - 1] == '\r')
             fine--;
         riga[fine] = '\0';
         return 1;
@@ -90,29 +93,13 @@ static int ricevi_risposta(SOCKET server, const struct sockaddr_in *indirizzo,
     }
 }
 
-static int leggi_vocali(char *riga, int capacita)
-{
-    while (leggi_input("Inserisci una stringa alfanumerica: ", riga, capacita)) {
-        int numero_vocali = 0;
-        int i = 0;
-        while (isalnum((unsigned char)riga[i])) {
-            /* Le vocali occupano la parte già letta della riga, nello stesso ordine. */
-            if (e_vocale(riga[i]))
-                riga[numero_vocali++] = riga[i];
-            i++;
-        }
-        if (i > 0 && riga[i] == '\0')
-            return numero_vocali;
-        puts("Inserisci solo lettere e cifre, almeno un carattere.");
-    }
-    return -1;
-}
-
 static int scambia_messaggi(SOCKET server, const struct sockaddr_in *indirizzo)
 {
-    char risposta[128];
+    char riga[LUNGHEZZA_MASSIMA + 1], risposta[LUNGHEZZA_MASSIMA + 1];
     const struct sockaddr *destinazione = (const struct sockaddr *)indirizzo;
-    if (sendto(server, "HELLO", 5, 0, destinazione, sizeof *indirizzo) != 5 ||
+    const int lunghezza_saluto = sizeof SALUTO_INIZIALE - 1;
+    if (sendto(server, SALUTO_INIZIALE, lunghezza_saluto, 0,
+               destinazione, sizeof *indirizzo) != lunghezza_saluto ||
         ricevi_risposta(server, indirizzo, risposta, sizeof risposta) != 2 ||
         memcmp(risposta, "OK", 2) != 0) {
         fprintf(stderr, "Scambio iniziale con il server fallito.\n");
@@ -120,24 +107,40 @@ static int scambia_messaggi(SOCKET server, const struct sockaddr_in *indirizzo)
     }
     printf("%.2s\n", risposta);
 
-    char vocali[256];
-    int numero_vocali = leggi_vocali(vocali, sizeof vocali);
-    if (numero_vocali < 0)
-        return EXIT_FAILURE;
-    printf("Vocali trovate: %d\n", numero_vocali);
-
-    for (int i = 0; i < numero_vocali; i++) {
-        if (sendto(server, &vocali[i], 1, 0, destinazione, sizeof *indirizzo) != 1 ||
-            ricevi_risposta(server, indirizzo, risposta, sizeof risposta) != 1 ||
-            !e_vocale(risposta[0]) || !isupper((unsigned char)risposta[0])) {
-            fprintf(stderr, "Risposta alla vocale mancante o non valida.\n");
+    while (leggi_input("Inserisci una stringa alfanumerica (Invio per uscire): ",
+                       riga, sizeof riga)) {
+        int lunghezza = (int)strlen(riga);
+        if (lunghezza == 0)
+            break;
+        if (!e_alfanumerica(riga, lunghezza)) {
+            puts("Inserisci solo lettere e cifre.");
+            continue;
+        }
+        if (sendto(server, riga, lunghezza, 0, destinazione, sizeof *indirizzo) != lunghezza) {
+            fprintf(stderr, "Impossibile inviare la stringa al server.\n");
             return EXIT_FAILURE;
         }
-        putchar(risposta[0]);
-        fflush(stdout);
-    }
-    if (numero_vocali > 0)
+        if (ricevi_risposta(server, indirizzo, risposta, sizeof risposta) != lunghezza ||
+            !e_alfanumerica(risposta, lunghezza)) {
+            fprintf(stderr, "Risposta alla stringa mancante o non valida.\n");
+            return EXIT_FAILURE;
+        }
+
+        int trovata = 0;
+        for (int i = 0; i < lunghezza; i++) {
+            if (e_vocale(risposta[i]) && isupper((unsigned char)risposta[i])) {
+                putchar(risposta[i]);
+                trovata = 1;
+            }
+        }
+        if (!trovata)
+            fputs("Nessuna", stdout);
         putchar('\n');
+    }
+    if (ferror(stdin)) {
+        fprintf(stderr, "Errore durante la lettura da tastiera.\n");
+        return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
 
