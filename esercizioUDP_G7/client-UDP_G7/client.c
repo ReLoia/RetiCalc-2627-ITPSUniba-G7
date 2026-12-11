@@ -97,7 +97,7 @@ static int leggi_vocali(char *riga, int capacita)
         int i = 0;
         while (isalnum((unsigned char)riga[i])) {
             /* Le vocali occupano la parte già letta della riga, nello stesso ordine. */
-            if (strchr("aeiou", riga[i]) != NULL)
+            if (e_vocale(riga[i]))
                 riga[numero_vocali++] = riga[i];
             i++;
         }
